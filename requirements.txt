@@ -7,3 +7,4 @@ matplotlib
 shap
 statsmodels
 joblib
+plotly
