@@ -4,9 +4,9 @@
 
 Hepatic steatosis, commonly referred to as fatty liver, is characterized by excessive fat accumulation in the liver and is closely associated with metabolic risk factors such as obesity, insulin resistance, and dyslipidemia.
 
-This project investigates whether **data-driven metabolic phenotyping can identify populations with distinct hepatic steatosis classification error profiles** that may not be apparent from aggregate predictive performance. A secondary objective is to determine whether training separate predictive models within these phenotypes improves classification compared with a single global model.
+This project investigates whether **data-driven metabolic phenotyping provides additional predictive or interpretive value for hepatic steatosis screening** using routinely available demographic, anthropometric, clinical, and metabolic variables. In particular, the study examines whether phenotype-informed modeling improves predictive performance and whether the identified metabolic phenotypes reveal differences in model behavior that may not be apparent from aggregate evaluation.
 
-The study uses the **National Health and Nutrition Examination Survey (NHANES) 2017–March 2020 pre-pandemic dataset**, combining demographic, anthropometric, clinical, and laboratory measurements with liver elastography data. Metabolic phenotypes are identified using unsupervised K-means clustering, while hepatic steatosis screening performance is evaluated using logistic regression and XGBoost.
+The study uses the **National Health and Nutrition Examination Survey (NHANES) 2017–March 2020 pre-pandemic dataset**. Metabolic phenotypes are identified using unsupervised K-means clustering, while hepatic steatosis screening performance is evaluated using logistic regression, global XGBoost, and separately trained phenotype-specific XGBoost models.
 
 ## Contents
 
