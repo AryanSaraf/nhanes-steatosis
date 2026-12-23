@@ -1,8 +1,20 @@
 # NHANES Hepatic Steatosis Screening
 
-This project uses NHANES data to investigate whether routinely available demographic and metabolic variables can identify adults with hepatic steatosis.
+## Introduction
 
-The analysis uses the **NHANES 2017–March 2020 pre-pandemic dataset**.
+Hepatic steatosis, commonly referred to as fatty liver, is characterized by excessive fat accumulation in the liver and is closely associated with metabolic risk factors such as obesity, insulin resistance, and dyslipidemia.
+
+This project investigates whether **data-driven metabolic phenotyping can identify populations with distinct hepatic steatosis classification error profiles** that may not be apparent from aggregate predictive performance. A secondary objective is to determine whether training separate predictive models within these phenotypes improves classification compared with a single global model.
+
+The study uses the **National Health and Nutrition Examination Survey (NHANES) 2017–March 2020 pre-pandemic dataset**, combining demographic, anthropometric, clinical, and laboratory measurements with liver elastography data. Metabolic phenotypes are identified using unsupervised K-means clustering, while hepatic steatosis screening performance is evaluated using logistic regression and XGBoost.
+
+## Contents
+
+- [Project Structure](#project-structure)
+- [Datasets](#datasets)
+- [Analysis Workflow](#analysis-workflow)
+- [Findings and Conclusion](#findings-and-conclusion)
+- [Reproducibility](#reproducibility)
 
 ## Project Structure
 
@@ -11,95 +23,193 @@ nhanes-steatosis/
 ├── data/
 │   ├── raw/
 │   │   └── 2017-2020/       # Original NHANES XPT files
-│   ├── processed/           # Cleaned and transformed datasets
+│   ├── processed/           # Prepared and phenotype-labeled datasets
 │   └── models/              # Fitted pipelines and selected parameters
 ├── notebooks/               # Analysis notebooks
 ├── src/                     # Downloading and processing scripts
-├── results/                 # Tuning results
+├── results/                 # Tuning results and model predictions
+├── requirements.txt         # Python dependencies
 └── README.md
 ```
 
 ## Datasets
 
-We use the **NHANES 2017–March 2020 pre-pandemic** datasets for the main analysis.
+The analysis uses the **NHANES 2017–March 2020 pre-pandemic dataset**, a nationally conducted health survey containing demographic information, physical examinations, laboratory measurements, and health questionnaires.
 
-NHANES stores different types of information in separate XPT files. We selected the following datasets because together they contain the outcome and predictors required for our study.
+NHANES stores these measurements in separate SAS transport (`.xpt`) files. The following eight datasets were selected for this study and merged using the participant identifier `SEQN`.
 
-| File | Dataset | Reason for inclusion |
+| File | Dataset | Variables used |
 |---|---|---|
-| `P_DEMO.xpt` | Demographics | Provides age, sex, race/ethnicity, participant ID (`SEQN`), and survey information. |
-| `P_BMX.xpt` | Body Measures | Provides BMI and waist circumference, key measures of body composition and metabolic health. |
-| `P_BPXO.xpt` | Blood Pressure | Provides blood pressure measurements used as metabolic/clinical predictors. |
-| `P_LUX.xpt` | Liver Ultrasound Transient Elastography | Provides Controlled Attenuation Parameter (CAP), which will be used to define the hepatic steatosis outcome. |
-| `P_HDL.xpt` | HDL Cholesterol | Provides HDL cholesterol, a routinely measured marker of metabolic health. |
-| `P_TRIGLY.xpt` | Triglycerides | Provides triglyceride levels, another important metabolic marker. |
-| `P_GLU.xpt` | Plasma Fasting Glucose | Provides fasting blood glucose as a measure of glucose metabolism. |
-| `P_DIQ.xpt` | Diabetes Questionnaire | Provides information about diabetes status/history. |
+| `P_DEMO.xpt` | Demographics | Age, sex, race/ethnicity, participant ID (`SEQN`), and survey information |
+| `P_BMX.xpt` | Body Measures | BMI and waist circumference |
+| `P_BPXO.xpt` | Blood Pressure | Systolic and diastolic blood pressure |
+| `P_LUX.xpt` | Liver Ultrasound Transient Elastography | Controlled Attenuation Parameter (CAP) |
+| `P_HDL.xpt` | HDL Cholesterol | HDL cholesterol |
+| `P_TRIGLY.xpt` | Triglycerides | Triglyceride levels |
+| `P_GLU.xpt` | Plasma Fasting Glucose | Fasting glucose |
+| `P_DIQ.xpt` | Diabetes Questionnaire | Diabetes status and history |
 
-### Why these datasets?
+### Outcome definition
 
-The project focuses on whether **routinely available demographic, anthropometric, and metabolic variables** can identify hepatic steatosis.
+Hepatic steatosis is assessed using the **Controlled Attenuation Parameter (CAP)**, a noninvasive measurement obtained during liver transient elastography.
 
-Therefore, we selected datasets containing:
+CAP estimates liver fat accumulation by measuring the attenuation of ultrasound signals as they pass through liver tissue. Higher CAP values generally indicate greater hepatic fat accumulation.
 
-- Demographics: age, sex, race/ethnicity
-- Anthropometrics: BMI and waist circumference
-- Clinical measurements: blood pressure and diabetes status
-- Laboratory measurements: HDL, triglycerides, and glucose
-- Outcome: liver CAP measurement for defining hepatic steatosis
+For this study, hepatic steatosis is defined using a CAP threshold of **248 decibels per meter (dB/m)**:
 
-The datasets are merged using the NHANES participant identifier **`SEQN`**.
+- **CAP ≥ 248 dB/m:** Hepatic steatosis present (`1`)
+- **CAP < 248 dB/m:** Hepatic steatosis absent (`0`)
 
-Other NHANES datasets are not currently included because they do not contain variables required for the initial research question.
+This threshold provides a binary outcome for predictive modeling. CAP is a surrogate measure rather than a histological diagnosis of hepatic steatosis.
+
+### Predictor selection
+
+The study uses routinely available demographic, anthropometric, clinical, and metabolic measurements.
+
+Eleven predictors are used for supervised classification: age, sex, race/ethnicity, BMI, waist circumference, systolic and diastolic blood pressure, HDL cholesterol, triglycerides, fasting glucose, and diabetes status.
+
+Seven metabolic variables are used specifically for clustering: BMI, waist circumference, systolic and diastolic blood pressure, HDL cholesterol, triglycerides, and fasting glucose.
+
+CAP and hepatic steatosis status are excluded from the clustering variables and predictive features to prevent direct outcome leakage.
 
 ## Analysis Workflow
 
-The analysis is organized into a small number of notebooks, with each notebook representing one stage of the project.
-
-```text
-notebooks/
-├── 01-data-preparation.ipynb
-├── 02-metabolic-phenotyping.ipynb
-├── 03-model-development.ipynb
-└── 04-evaluation-interpretation.ipynb
-```
+The analysis is organized into four sequential Jupyter notebooks, each representing a distinct stage of the study.
 
 ### 1. Data Preparation (`01-data-preparation.ipynb`)
 
-**Raw XPT files → select variables → rename variables → merge on `SEQN` → filter adults → require valid elastography and CAP → restrict to fasting subsample → remove incomplete predictor records → define hepatic steatosis from CAP → save analysis cohort**
+**Purpose:** Construct the final analysis cohort from the original NHANES datasets.
 
-Loads and merges the required NHANES 2017–March 2020 datasets, applies the study eligibility criteria, cleans the selected variables, and constructs the final analysis cohort. Hepatic steatosis is defined from the CAP measurement, and the resulting dataset is saved to `data/processed/analysis_cohort.csv`.
+1. Load the eight selected NHANES XPT files and rename the required variables.
+2. Calculate mean systolic and diastolic blood pressure from available measurements.
+3. Merge the component datasets using the participant identifier `SEQN`.
+4. Restrict the cohort to adults aged 18 years or older with complete liver elastography examinations and available CAP measurements.
+5. Recode categorical variables and examine missing values and predictor completeness.
+6. Restrict the analysis to participants with fasting-subsample eligibility and complete required predictor records.
+7. Define hepatic steatosis using the CAP threshold of 248 dB/m and save the final analysis cohort.
+
+The final cohort contains **3,270 participants**. The analysis uses complete cases and does not incorporate NHANES survey weights into model fitting or evaluation.
+
+**Output:** `data/processed/analysis_cohort.csv`
 
 ### 2. Metabolic Phenotyping (`02-metabolic-phenotyping.ipynb`)
 
-**Load analysis cohort → train/test split → explore training metabolic variables → fit standardization on training data → determine number of clusters using training data → fit clustering on training data → characterize metabolic phenotypes → assign training and test participants to learned phenotypes → save split datasets**
+**Purpose:** Identify metabolic phenotypes using unsupervised clustering of metabolic measurements.
 
-The analysis cohort is first divided into training and test sets. Metabolic phenotypes are then identified using only the training data to prevent information from the held-out test set influencing phenotype discovery. BMI, waist circumference, blood pressure, HDL, triglycerides, and glucose are standardized and clustered within the training set. The fitted training-set scaler and K-means model are subsequently used to assign test participants to the learned phenotypes without refitting.
+1. Divide the analysis cohort into stratified training (80%) and held-out test (20%) sets.
+2. Standardize the seven metabolic variables using the training cohort only.
+3. Evaluate candidate numbers of clusters using the elbow method and silhouette analysis.
+4. Fit a two-cluster K-means model using the standardized training data.
+5. Characterize the identified clusters using their metabolic profiles and assign descriptive lower- and higher-metabolic-risk labels.
+6. Apply the training-fitted scaler and clustering model to the held-out test cohort without refitting.
+7. Visualize the identified phenotypes using static 2D and interactive 3D principal component analysis (PCA).
+
+PCA reduces the seven-dimensional metabolic measurements into two or three components for visualization. It is not used to determine cluster membership.
+
+The two phenotypes represent relative differences in metabolic risk within the study cohort rather than clinically validated diagnostic categories.
+
+**Outputs:**
+
+- `data/processed/train_clustered.csv`
+- `data/processed/test_clustered.csv`
 
 ### 3. Model Development (`03-model-development.ipynb`)
 
-**Load phenotyped training cohort → prepare predictors and preprocessing pipelines → fit logistic regression baseline → tune XGBoost without phenotype using five-fold stratified cross-validation → retain selected base model → fit XGBoost with phenotype using the same selected hyperparameters → save fitted pipelines and tuning results**
+**Purpose:** Develop global and phenotype-specific predictive approaches using the training cohort.
 
-Develops three models using only the training cohort: logistic regression, XGBoost without metabolic phenotype and XGBoost with metabolic phenotype. XGBoost hyperparameters are selected using five-fold stratified cross-validation, with mean validation AUROC as the selection criterion. The selected configuration is used for both XGBoost models, and all fitted pipelines are saved for held-out evaluation.
+1. Load the phenotype-labeled training cohort and validate the required variables.
+2. Prepare the same 11 predictors for all predictive models, excluding CAP, hepatic steatosis status, and phenotype membership from the predictor set.
+3. Train logistic regression on the full training cohort as an interpretable benchmark.
+4. Tune global XGBoost using randomized hyperparameter search with 100 configurations and five-fold stratified cross-validation, selecting the configuration with the highest mean validation AUROC.
+5. Retain the selected global XGBoost pipeline fitted on the full training cohort.
+6. Train separate XGBoost models within the lower- and higher-metabolic-risk phenotypes using the selected global hyperparameters.
+7. Save and validate the four fitted pipelines, selected hyperparameters, and cross-validation results.
+
+The four fitted pipelines represent three prediction strategies: logistic regression, global XGBoost, and phenotype-specific XGBoost. The latter combines predictions from two separately trained subgroup models.
+
+All preprocessing and model fitting use training data only.
+
+**Outputs:**
+
+- `data/models/logistic_regression.joblib`
+- `data/models/xgb_global.joblib`
+- `data/models/xgb_lower_risk.joblib`
+- `data/models/xgb_higher_risk.joblib`
+- `data/models/xgb_best_parameters.json`
+- `results/xgb_tuning_results.csv`
 
 ### 4. Evaluation and Interpretation (`04-evaluation-interpretation.ipynb`)
 
-**Load fitted models and held-out test cohort → validate test data → generate and save participant-level predictions → calculate overall performance metrics → evaluate performance by metabolic phenotype → visualize ROC/PR curves and classification errors → assess probability calibration → quantify AUROC uncertainty and model differences → calculate overall and phenotype-specific SHAP values → interpret findings**
+**Purpose:** Compare predictive performance and investigate phenotype-associated classification errors using the held-out test cohort.
 
-Loads the three fitted model pipelines and generates predictions once for the held-out test cohort after performing basic data-validation checks. Overall performance is evaluated using AUROC, average precision (AP), sensitivity, specificity and other relevant metrics, while Brier scores and calibration curves assess probabilistic calibration. Performance is compared across models and metabolic phenotypes, and bootstrap confidence intervals and paired comparisons quantify uncertainty in AUROC estimates. SHAP is then used to examine predictor contributions overall and within each metabolic phenotype. Participant-level predictions are saved to `results/model_predictions.csv`.
+The evaluation uses the previously fitted models without additional model fitting or hyperparameter tuning.
 
-## Overall Pipeline
+1. **Overall predictive performance:** Compare the three prediction strategies using AUROC, class-specific average precision (AP), ROC and precision-recall curves, bootstrap confidence intervals, and paired AUROC comparisons.
+2. **Phenotype-stratified predictive performance:** Evaluate discrimination, class-specific AP, and threshold-dependent classification performance separately within the lower- and higher-metabolic-risk phenotypes.
+3. **Phenotype-associated classification errors:** Examine confusion matrices, false-negative rates, and false-positive rates under global XGBoost. Quantify between-phenotype differences using confidence intervals and Fisher's exact tests, and conduct an exploratory sensitivity analysis across classification thresholds of 0.10–0.90.
+4. **Investigating classification error patterns:** Examine predicted probability distributions, overall and phenotype-stratified calibration curves, and Brier scores.
+5. **Model interpretation:** Use SHAP (SHapley Additive exPlanations) to examine influential predictors in global XGBoost and compare predictor contribution magnitudes across metabolic phenotypes.
+6. **Conclusion:** Summarize the principal findings, limitations, and implications for phenotype-stratified screening evaluation.
 
-```text
-Raw NHANES data
-→ Data preparation
-→ Final analysis cohort
-→ Train/test split
-→ Training-set metabolic phenotyping
-→ Assign test participants to learned phenotypes
-→ Logistic regression baseline
-→ XGBoost tuning and model development
-→ Held-out model evaluation
-→ Phenotype-specific evaluation
-→ SHAP interpretation
+A common classification threshold of `0.50` is used for the primary threshold-dependent comparisons. This threshold was not clinically optimized.
+
+**Output:** `results/model_predictions.csv`
+
+## Findings and Conclusion
+
+The held-out test cohort contains **654 participants**, including 357 in the lower metabolic-risk phenotype and 297 in the higher metabolic-risk phenotype.
+
+The phenotypes exhibit substantially different hepatic steatosis prevalences: **35.0%** in the lower-risk group and **84.5%** in the higher-risk group.
+
+### Predictive performance
+
+All three predictive approaches demonstrate similar overall discrimination, with AUROC values ranging from `0.857` to `0.862`.
+
+Phenotype-specific XGBoost does not demonstrate a statistically supported improvement in overall AUROC compared with global XGBoost (difference: `-0.003`; 95% CI: `-0.010` to `0.004`).
+
+### Phenotype-associated classification errors
+
+Under the same global XGBoost model and a common classification threshold of `0.50`, the two phenotypes exhibit substantially different classification error profiles.
+
+A **false negative** occurs when a participant with steatosis is incorrectly classified as not having steatosis. A **false positive** occurs when a participant without steatosis is incorrectly classified as having steatosis.
+
+| Metric | Lower metabolic-risk | Higher metabolic-risk |
+|---|---:|---:|
+| Participants | 357 | 297 |
+| Steatosis prevalence | 35.0% | 84.5% |
+| False-negative rate | 38.4% | 2.4% |
+| False-positive rate | 22.4% | 87.0% |
+
+The between-phenotype differences in false-negative and false-positive rates are statistically supported.
+
+An exploratory threshold sensitivity analysis indicates that the direction of these differences persists across the examined classification thresholds of 0.10–0.90.
+
+These findings should be interpreted alongside the contrasting outcome prevalences and the use of common classification thresholds.
+
+### Conclusion
+
+The principal finding is that **metabolic phenotyping identifies populations with substantially different hepatic steatosis classification error profiles under the same global predictive model**, even when separately trained phenotype-specific models do not improve overall discrimination.
+
+These findings highlight the importance of phenotype-stratified evaluation in revealing classification error patterns that may not be apparent from aggregate performance metrics alone.
+
+The results are exploratory and do not establish that metabolic clustering improves clinical screening outcomes or provides incremental value over conventional metabolic risk stratification.
+
+Furthermore, the analysis uses a complete-case cohort without incorporating NHANES survey weights, limiting the generalizability of the findings to the broader U.S. population.
+
+Independent validation and further investigation of subgroup-specific screening strategies are needed before clinical implications can be established.
+
+## Reproducibility
+
+Ensure that the required NHANES 2017–March 2020 XPT files are available in `data/raw/2017-2020/`.
+
+Install the required Python dependencies:
+
+```bash
+pip install -r requirements.txt
 ```
+
+Run the four notebooks sequentially, beginning with data preparation and continuing through evaluation and interpretation.
+
+The notebooks use relative paths and are intended to be executed from the `notebooks/` directory.
+
+The training/test split is performed before phenotype discovery. The held-out test cohort is excluded from preprocessing fitting, clustering, hyperparameter selection, and predictive model training, and is used only for final evaluation.
